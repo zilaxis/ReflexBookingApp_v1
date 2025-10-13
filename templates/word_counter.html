@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wordsmith Studio | ตัวนับคำ</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="page-wrapper">
+        <header class="hero">
+            <h1>Wordsmith Studio</h1>
+            <p>พิมพ์ข้อความของคุณแล้วปล่อยให้สตูดิโอช่วยวิเคราะห์ทุกถ้อยคำ</p>
+        </header>
+
+        <main class="content">
+            <section class="panel input-panel">
+                <form method="post" action="/count">
+                    <label for="text">ใส่ข้อความที่ต้องการนับคำ</label>
+                    <textarea id="text" name="text" rows="10" placeholder="เริ่มพิมพ์ข้อความได้เลย...">{{ text }}</textarea>
+                    <div class="form-footer">
+                        <span class="tip">เคล็ดลับ: วางบทความหรือโพสต์ยาวๆ เพื่อดูเวลาการอ่านโดยประมาณ</span>
+                        <button type="submit">วิเคราะห์ข้อความ</button>
+                    </div>
+                </form>
+            </section>
+
+            <section class="panel stats-panel">
+                {% if result %}
+                <h2>ผลการวิเคราะห์</h2>
+                <div class="stats-grid">
+                    <div class="stat-card">
+                        <span class="label">จำนวนคำ</span>
+                        <span class="value">{{ result.word_count }}</span>
+                    </div>
+                    <div class="stat-card">
+                        <span class="label">จำนวนตัวอักษรรวมช่องว่าง</span>
+                        <span class="value">{{ result.characters_with_spaces }}</span>
+                    </div>
+                    <div class="stat-card">
+                        <span class="label">จำนวนตัวอักษรไม่รวมช่องว่าง</span>
+                        <span class="value">{{ result.characters_without_spaces }}</span>
+                    </div>
+                    <div class="stat-card">
+                        <span class="label">จำนวนประโยค</span>
+                        <span class="value">{{ result.sentence_count }}</span>
+                    </div>
+                    <div class="stat-card">
+                        <span class="label">จำนวนย่อหน้า</span>
+                        <span class="value">{{ result.paragraph_count }}</span>
+                    </div>
+                    <div class="stat-card">
+                        <span class="label">จำนวนบรรทัด</span>
+                        <span class="value">{{ result.line_count }}</span>
+                    </div>
+                    <div class="stat-card">
+                        <span class="label">ความยาวคำเฉลี่ย</span>
+                        <span class="value">{{ "{:.2f}".format(result.average_word_length) }} ตัวอักษร</span>
+                    </div>
+                    <div class="stat-card">
+                        <span class="label">เวลาอ่านโดยประมาณ</span>
+                        <span class="value">{{ result.reading_time.minutes }} นาที {{ result.reading_time.seconds }} วินาที</span>
+                    </div>
+                </div>
+
+                {% if result.top_words %}
+                <div class="top-words">
+                    <h3>คำที่ปรากฏบ่อยที่สุด</h3>
+                    <ul>
+                        {% for word, count in result.top_words %}
+                        <li><span class="word">{{ word }}</span><span class="count">{{ count }} ครั้ง</span></li>
+                        {% endfor %}
+                    </ul>
+                </div>
+                {% else %}
+                <p class="empty">เริ่มพิมพ์ข้อความเพื่อดูสถิติของคุณ</p>
+                {% endif %}
+                {% else %}
+                <div class="empty-state">
+                    <h2>ยังไม่มีข้อมูล</h2>
+                    <p>วางข้อความของคุณทางด้านซ้ายแล้วกดปุ่ม “วิเคราะห์ข้อความ” เพื่อดูผลลัพธ์</p>
+                </div>
+                {% endif %}
+            </section>
+        </main>
+
+        <footer class="footer">
+            <p>ออกแบบเพื่อช่วยให้นักเขียน นักเรียน และครีเอเตอร์จัดการคำได้ง่ายขึ้น</p>
+        </footer>
+    </div>
+</body>
+</html>
