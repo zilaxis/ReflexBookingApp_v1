@@ -1,173 +1,84 @@
-from fastapi import FastAPI, Request, Form
-from fastapi.responses import RedirectResponse, HTMLResponse
+from collections import Counter
+import math
+import re
+from urllib.parse import parse_qs
+
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from starlette.middleware.sessions import SessionMiddleware
 
-from fastapi.responses import FileResponse
-from fastapi.responses import Response
-
-from io import BytesIO
-from reportlab.platypus import SimpleDocTemplate, Table, TableStyle
-from reportlab.lib import colors
-
-import json
-import os
-
-app = FastAPI()
-app.add_middleware(SessionMiddleware, secret_key="your-secret-key")
-
+app = FastAPI(title="Wordsmith Studio")
 app.mount("/static", StaticFiles(directory="static"), name="static")
 templates = Jinja2Templates(directory="templates")
 
-BOOKING_FILE = "bookings.json"
 
-@app.get("/", response_class=HTMLResponse)
-async def root(request: Request):
-    return templates.TemplateResponse("booking_form.html", {"request": request})
+def analyse_text(text: str) -> dict:
+    stripped_text = text.strip()
 
-@app.post("/add_booking")
-def add_booking(
-    request: Request,
-    name: str = Form(...),
-    service: str = Form(...),
-    date: str = Form(...),
-    time: str = Form(...),
-    quantity: int = Form(...),
-):
-    booking = {
-        "name": name,
-        "service": service,
-        "date": date,
-        "time": time,
-        "quantity": quantity,
+    words = [w for w in re.split(r"\s+", stripped_text) if w] if stripped_text else []
+    word_count = len(words)
+
+    characters_with_spaces = len(text)
+    characters_without_spaces = len(re.sub(r"\s+", "", text))
+
+    sentences = [s for s in re.split(r"[.!?…]+", stripped_text) if s.strip()]
+    sentence_count = len(sentences)
+
+    paragraphs = [p for p in re.split(r"\n\s*\n", stripped_text) if p.strip()]
+    paragraph_count = len(paragraphs)
+
+    line_count = len(text.splitlines()) if text else 0
+
+    reading_time_minutes = word_count / 200 if word_count else 0
+    reading_time = {
+        "minutes": int(reading_time_minutes),
+        "seconds": int(math.ceil((reading_time_minutes % 1) * 60)),
     }
 
-    bookings = []
-    if os.path.exists(BOOKING_FILE):
-        with open(BOOKING_FILE, "r", encoding="utf-8") as f:
-            bookings = json.load(f)
+    cleaned_words = [re.sub(r"[^\w'-]", "", w.lower()) for w in words]
+    cleaned_words = [w for w in cleaned_words if w]
+    top_words = Counter(cleaned_words).most_common(5)
 
-    bookings.append(booking)
+    average_word_length = (
+        round(sum(len(word) for word in cleaned_words) / len(cleaned_words), 2)
+        if cleaned_words
+        else 0
+    )
 
-    with open(BOOKING_FILE, "w", encoding="utf-8") as f:
-        json.dump(bookings, f, ensure_ascii=False, indent=4)
+    return {
+        "word_count": word_count,
+        "characters_with_spaces": characters_with_spaces,
+        "characters_without_spaces": characters_without_spaces,
+        "sentence_count": sentence_count,
+        "paragraph_count": paragraph_count,
+        "line_count": line_count,
+        "reading_time": reading_time,
+        "top_words": top_words,
+        "average_word_length": average_word_length,
+    }
 
-    request.session["flash"] = "จองตั๋วสำเร็จแล้ว!"
-    return RedirectResponse(url="/bookings", status_code=303)
 
-@app.get("/bookings", response_class=HTMLResponse)
-def view_bookings(request: Request, search: str = ""):
-    bookings = []
-    if os.path.exists(BOOKING_FILE):
-        with open(BOOKING_FILE, "r", encoding="utf-8") as f:
-            bookings = json.load(f)
+@app.get("/", response_class=HTMLResponse)
+async def show_counter(request: Request) -> HTMLResponse:
+    return templates.TemplateResponse(
+        "word_counter.html",
+        {"request": request, "text": "", "result": None},
+    )
 
-    if search:
-        bookings = [b for b in bookings if search.lower() in b["name"].lower() or search.lower() in b["service"].lower()]
 
-    flash_message = request.session.pop("flash", None)
+@app.post("/count", response_class=HTMLResponse)
+async def count_words(request: Request) -> HTMLResponse:
+    body = await request.body()
+    parsed_body = parse_qs(body.decode("utf-8")) if body else {}
+    text = parsed_body.get("text", [""])[0]
+    analysis = analyse_text(text)
 
-    return templates.TemplateResponse("bookings.html", {
-        "request": request,
-        "bookings": bookings,
-        "message": flash_message
-    })
-
-@app.get("/delete/{index}")
-def delete_booking(index: int, request: Request):
-    bookings = []
-    if os.path.exists(BOOKING_FILE):
-        with open(BOOKING_FILE, "r", encoding="utf-8") as f:
-            bookings = json.load(f)
-
-    if 0 <= index < len(bookings):
-        bookings.pop(index)
-
-        with open(BOOKING_FILE, "w", encoding="utf-8") as f:
-            json.dump(bookings, f, ensure_ascii=False, indent=4)
-
-        request.session["flash"] = "ลบรายการเรียบร้อยแล้ว"
-
-    return RedirectResponse(url="/bookings", status_code=303)
-
-@app.post("/edit/{index}")
-def edit_booking(index: int, request: Request,
-                 name: str = Form(...),
-                 service: str = Form(...),
-                 date: str = Form(...),
-                 time: str = Form(...),
-                 quantity: int = Form(...)):
-    bookings = []
-    if os.path.exists(BOOKING_FILE):
-        with open(BOOKING_FILE, "r", encoding="utf-8") as f:
-            bookings = json.load(f)
-
-    if 0 <= index < len(bookings):
-        bookings[index] = {
-            "name": name,
-            "service": service,
-            "date": date,
-            "time": time,
-            "quantity": quantity,
-        }
-
-        with open(BOOKING_FILE, "w", encoding="utf-8") as f:
-            json.dump(bookings, f, ensure_ascii=False, indent=4)
-
-        request.session["flash"] = "แก้ไขข้อมูลสำเร็จแล้ว!"
-
-    return RedirectResponse(url="/bookings", status_code=303)
-
-@app.get("/edit/{index}", response_class=HTMLResponse)
-def edit_page(index: int, request: Request):
-    bookings = []
-    if os.path.exists(BOOKING_FILE):
-        with open(BOOKING_FILE, "r", encoding="utf-8") as f:
-            bookings = json.load(f)
-
-    booking = bookings[index] if 0 <= index < len(bookings) else None
-
-    return templates.TemplateResponse("edit.html", {
-        "request": request,
-        "index": index,
-        "booking": booking
-    })
-
-@app.get("/export/pdf")
-def export_pdf():
-    file_path = "bookings.json"
-    if not os.path.exists(file_path):
-        return {"error": "ไม่พบไฟล์ข้อมูล"}
-
-    with open(file_path, "r", encoding="utf-8") as f:
-        bookings = json.load(f)
-
-    buffer = BytesIO()
-    doc = SimpleDocTemplate(buffer)
-
-    data = [["ชื่อ", "บริการ", "วันที่", "เวลา", "จำนวนที่นั่ง"]]
-    for b in bookings:
-        data.append([
-            b.get("name", ""),
-            b.get("service", ""),
-            b.get("date", ""),
-            b.get("time", ""),
-            str(b.get("quantity", ""))
-        ])
-
-    table = Table(data)
-    table.setStyle(TableStyle([
-        ('BACKGROUND', (0,0), (-1,0), colors.darkblue),
-        ('TEXTCOLOR', (0,0), (-1,0), colors.whitesmoke),
-        ('ALIGN', (0,0), (-1,-1), 'CENTER'),
-        ('GRID', (0,0), (-1,-1), 0.5, colors.black),
-        ('FONTSIZE', (0,0), (-1,-1), 12),
-    ]))
-
-    doc.build([table])
-    buffer.seek(0)
-
-    return Response(content=buffer.getvalue(), media_type="application/pdf", headers={
-        "Content-Disposition": "attachment; filename=bookings.pdf"
-    })
+    return templates.TemplateResponse(
+        "word_counter.html",
+        {
+            "request": request,
+            "text": text,
+            "result": analysis,
+        },
+    )
