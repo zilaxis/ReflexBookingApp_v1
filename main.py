@@ -1,18 +1,17 @@
+from collections import Counter
+from io import BytesIO
+import json
+import os
+
 from fastapi import FastAPI, Request, Form
-from fastapi.responses import RedirectResponse, HTMLResponse
+from fastapi.responses import RedirectResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
-
-from fastapi.responses import FileResponse
-from fastapi.responses import Response
-
-from io import BytesIO
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle
 from reportlab.lib import colors
-
-import json
-import os
+from pydantic import BaseModel
+from pythainlp import word_tokenize
 
 app = FastAPI()
 app.add_middleware(SessionMiddleware, secret_key="your-secret-key")
@@ -22,9 +21,15 @@ templates = Jinja2Templates(directory="templates")
 
 BOOKING_FILE = "bookings.json"
 
+
+class WordCountRequest(BaseModel):
+    text: str
+
+
 @app.get("/", response_class=HTMLResponse)
 async def root(request: Request):
     return templates.TemplateResponse("booking_form.html", {"request": request})
+
 
 @app.post("/add_booking")
 def add_booking(
@@ -56,6 +61,7 @@ def add_booking(
     request.session["flash"] = "จองตั๋วสำเร็จแล้ว!"
     return RedirectResponse(url="/bookings", status_code=303)
 
+
 @app.get("/bookings", response_class=HTMLResponse)
 def view_bookings(request: Request, search: str = ""):
     bookings = []
@@ -74,6 +80,7 @@ def view_bookings(request: Request, search: str = ""):
         "message": flash_message
     })
 
+
 @app.get("/delete/{index}")
 def delete_booking(index: int, request: Request):
     bookings = []
@@ -90,6 +97,7 @@ def delete_booking(index: int, request: Request):
         request.session["flash"] = "ลบรายการเรียบร้อยแล้ว"
 
     return RedirectResponse(url="/bookings", status_code=303)
+
 
 @app.post("/edit/{index}")
 def edit_booking(index: int, request: Request,
@@ -119,6 +127,7 @@ def edit_booking(index: int, request: Request,
 
     return RedirectResponse(url="/bookings", status_code=303)
 
+
 @app.get("/edit/{index}", response_class=HTMLResponse)
 def edit_page(index: int, request: Request):
     bookings = []
@@ -133,6 +142,7 @@ def edit_page(index: int, request: Request):
         "index": index,
         "booking": booking
     })
+
 
 @app.get("/export/pdf")
 def export_pdf():
@@ -158,11 +168,11 @@ def export_pdf():
 
     table = Table(data)
     table.setStyle(TableStyle([
-        ('BACKGROUND', (0,0), (-1,0), colors.darkblue),
-        ('TEXTCOLOR', (0,0), (-1,0), colors.whitesmoke),
-        ('ALIGN', (0,0), (-1,-1), 'CENTER'),
-        ('GRID', (0,0), (-1,-1), 0.5, colors.black),
-        ('FONTSIZE', (0,0), (-1,-1), 12),
+        ('BACKGROUND', (0, 0), (-1, 0), colors.darkblue),
+        ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+        ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+        ('GRID', (0, 0), (-1, -1), 0.5, colors.black),
+        ('FONTSIZE', (0, 0), (-1, -1), 12),
     ]))
 
     doc.build([table])
@@ -171,3 +181,33 @@ def export_pdf():
     return Response(content=buffer.getvalue(), media_type="application/pdf", headers={
         "Content-Disposition": "attachment; filename=bookings.pdf"
     })
+
+
+@app.get("/word-counter", response_class=HTMLResponse)
+async def word_counter(request: Request):
+    return templates.TemplateResponse("word_counter.html", {"request": request})
+
+
+@app.post("/api/wordcount")
+async def api_wordcount(payload: WordCountRequest):
+    text = payload.text.strip()
+
+    if not text:
+        return {
+            "word_count": 0,
+            "character_count": 0,
+            "unique_count": 0,
+            "tokens": [],
+            "top_words": [],
+        }
+
+    tokens = [token.strip() for token in word_tokenize(text, engine="newmm") if token.strip()]
+    frequency = Counter(tokens)
+
+    return {
+        "word_count": len(tokens),
+        "character_count": len(text),
+        "unique_count": len(frequency),
+        "tokens": tokens,
+        "top_words": [{"word": word, "count": count} for word, count in frequency.most_common(5)],
+    }
